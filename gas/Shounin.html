@@ -40,11 +40,9 @@
 <script>
   var K = <?!= JSON.stringify(k) ?>; // k は ADMIN_KEY と一致を確かめたあとの値だけ。「!」なしの書き方だと引用符が二重になり一致しない
   var TABS = [
-    { name: '承認待ち', has: ['承認待ち'] },
+    { name: '承認待ち', has: ['承認待ち', '提案できず'] },
     { name: '保留', has: ['保留'] },
-    { name: '直す待ち', has: ['承認', '作業中'] },
-    { name: '終わったもの', has: ['直した', '直せなかった', '見送り'] },
-    { name: 'まだ提案なし', has: ['新規', '提案中', '提案できず'] }
+    { name: '決めたもの', has: ['承認', '作業中', '直した', '直せなかった', '見送り'] }
   ];
   var cur = 0, all = [];
 
@@ -69,8 +67,10 @@
       tabs.appendChild(b);
     });
     var box = document.getElementById('list'); box.innerHTML = '';
+    var tsukuri = all.filter(function (x) { return x['状態'] === '新規' || x['状態'] === '提案中'; }).length;
+    if (cur === 0 && tsukuri) box.appendChild(el('p', 'empty', 'Claude が提案を作っている要望が ' + tsukuri + '件 あります。少したってから開きなおしてください。'));
     var items = all.filter(function (x) { return TABS[cur].has.indexOf(x['状態']) >= 0; });
-    if (!items.length) { box.appendChild(el('p', 'empty', 'ありません。')); return; }
+    if (!items.length) { if (!(cur === 0 && tsukuri)) box.appendChild(el('p', 'empty', 'ありません。')); return; }
     items.forEach(function (x) { box.appendChild(card(x)); });
   }
 
@@ -92,7 +92,7 @@
     if (x['PR']) { var p = row('PR', ''); var a = el('a', '', x['PR']); a.href = x['PR']; p.appendChild(a); c.appendChild(p); }
     if (x['画面URL']) { var u = row('画面', ''); var a2 = el('a', '', '開く'); a2.href = x['画面URL']; u.appendChild(a2); c.appendChild(u); }
 
-    if (['承認待ち', '保留', '承認', '見送り'].indexOf(x['状態']) >= 0) {
+    if (['承認待ち', '提案できず', '保留', '承認', '見送り'].indexOf(x['状態']) >= 0) {
       var memo = el('textarea'); memo.placeholder = 'メモ（任意。Claude への注文や見送りの理由など）'; memo.value = x['田中さんのメモ'] || '';
       c.appendChild(memo);
       var acts = el('div', 'acts');

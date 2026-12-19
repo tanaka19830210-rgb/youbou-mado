@@ -270,7 +270,7 @@ function shounin_kimeru(k, bangou, joutai, memo) {
   var sh = sheet_(SHEET_YOUBOU);
   var r = findRow_(sh, bangou);
   if (!r) throw new Error('#' + bangou + ' が見つかりません');
-  if (['承認待ち', '保留', '承認', '見送り'].indexOf(r.obj['状態']) < 0) throw new Error('#' + bangou + ' はいま「' + r.obj['状態'] + '」なので変えられません');
+  if (['承認待ち', '提案できず', '保留', '承認', '見送り'].indexOf(r.obj['状態']) < 0) throw new Error('#' + bangou + ' はいま「' + r.obj['状態'] + '」なので変えられません');
   setCells_(sh, r.rowNo, { '状態': joutai, '決めた日時': new Date(), '田中さんのメモ': String(memo || '').slice(0, 1000) });
   return true;
 }
