@@ -43,6 +43,7 @@ function doPost(e) {
     if (d.action === 'youbou') return json_(uketsuke_(d));
     if (d.action === 'ichiran') return json_(workerIchiran_(d));
     if (d.action === 'kekka') return json_(workerKekka_(d));
+    if (d.action === 'tameshi') { checkWorker_(d); tameshi_okuru(); return json_({ ok: true }); }
     return json_({ ok: false, error: '知らない頼みです' });
   } catch (err) {
     console.error(err);

@@ -3,6 +3,7 @@
 //
 //   node tools/youbou.js ichiran                 … 承認・作業中の要望を出す
 //   node tools/youbou.js ichiran 承認待ち 保留    … 状態を指定して出す
+//   node tools/youbou.js tameshi                 … 田中さんの LINE WORKS へ承認ページのリンクを試しに送る
 //   node tools/youbou.js kekka 12 作業中
 //   node tools/youbou.js kekka 12 直した --pr https://github.com/... --kekka "印刷ボタンを大きくした"
 //   node tools/youbou.js kekka 12 直せなかった --kekka "理由…"
@@ -55,6 +56,9 @@ function opt(args, name) {
     if (!bangou || !joutai) throw new Error('使いかた: kekka <番号> <作業中|直した|直せなかった> [--pr URL] [--kekka 文]');
     await call({ action: 'kekka', bangou: Number(bangou), joutai, pr, kekka });
     console.log('#' + bangou + ' を「' + joutai + '」にしました');
+  } else if (cmd === 'tameshi') {
+    await call({ action: 'tameshi' });
+    console.log('LINE WORKS に試しの知らせ（承認ページのリンク）を送りました');
   } else {
     console.log('使いかた: node tools/youbou.js ichiran [状態…] | kekka <番号> <状態> [--pr URL] [--kekka 文]');
   }
