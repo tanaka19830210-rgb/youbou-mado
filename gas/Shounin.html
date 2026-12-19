@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<base target="_top">
+<meta charset="UTF-8">
+<style>
+  body{margin:0;background:#f4f6f4;color:#222;font:15px/1.6 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;}
+  header{background:#3fa34d;color:#fff;padding:10px 14px;font-weight:700;font-size:17px;}
+  main{max-width:720px;margin:0 auto;padding:10px;}
+  h2{font-size:16px;margin:18px 4px 8px;}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;}
+  .tabs button{border:1px solid #bbb;background:#fff;border-radius:999px;padding:5px 12px;font:inherit;cursor:pointer;}
+  .tabs button.on{background:#3fa34d;border-color:#3fa34d;color:#fff;}
+  .card{background:#fff;border-radius:12px;padding:12px 14px;margin:0 0 10px;box-shadow:0 1px 3px rgba(0,0,0,.12);}
+  .meta{color:#666;font-size:13px;}
+  .yo{font-weight:700;font-size:16px;margin:4px 0;}
+  .lab{display:inline-block;min-width:5.5em;color:#666;font-size:13px;}
+  .q{background:#fffbe6;border-left:4px solid #f0d98a;padding:6px 10px;margin:6px 0;white-space:pre-wrap;}
+  .row{margin:3px 0;}
+  .pill{display:inline-block;border-radius:6px;padding:0 6px;font-size:13px;font-weight:700;}
+  .p-する{background:#e3f4e5;color:#226b2c;} .p-しない{background:#fde8e6;color:#a3271c;} .p-相談{background:#eef0fb;color:#3a4aa0;}
+  .p-小{background:#eef7ee;} .p-中{background:#fff4dc;} .p-大{background:#fde8e6;}
+  textarea{width:100%;box-sizing:border-box;font:inherit;min-height:2.6em;border:1px solid #ccc;border-radius:8px;padding:6px;margin-top:6px;}
+  .acts{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;}
+  .acts button{flex:1;min-width:6em;font:700 15px inherit;padding:10px;border-radius:10px;border:1px solid #bbb;background:#fff;cursor:pointer;}
+  .acts .ok{background:#3fa34d;border-color:#3fa34d;color:#fff;}
+  .acts .no{color:#a3271c;border-color:#e5b5af;}
+  .acts button:disabled{opacity:.5;}
+  .empty{color:#666;padding:10px 4px;}
+  .err{color:#c0392b;}
+  a{color:#2a6fb5;word-break:break-all;}
+</style>
+</head>
+<body>
+<header>💡 要望の窓 — 承認</header>
+<main>
+  <div class="tabs" id="tabs"></div>
+  <div id="list"><p class="empty">読みこんでいます…</p></div>
+</main>
+<script>
+  var K = <?= JSON.stringify(k) ?>;
+  var TABS = [
+    { name: '承認待ち', has: ['承認待ち'] },
+    { name: '保留', has: ['保留'] },
+    { name: '直す待ち', has: ['承認', '作業中'] },
+    { name: '終わったもの', has: ['直した', '直せなかった', '見送り'] },
+    { name: 'まだ提案なし', has: ['新規', '提案中', '提案できず'] }
+  ];
+  var cur = 0, all = [];
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function row(label, value, cls) {
+    var d = el('div', 'row'); d.appendChild(el('span', 'lab', label));
+    var v = el('span', cls || '', value); d.appendChild(v); return d;
+  }
+
+  function load() {
+    google.script.run.withSuccessHandler(function (list) { all = list; draw(); })
+      .withFailureHandler(function (e) { document.getElementById('list').innerHTML = ''; document.getElementById('list').appendChild(el('p', 'err', '読めませんでした：' + e.message)); })
+      .shounin_ichiran(K);
+  }
+
+  function draw() {
+    var tabs = document.getElementById('tabs'); tabs.innerHTML = '';
+    TABS.forEach(function (t, i) {
+      var n = all.filter(function (x) { return t.has.indexOf(x['状態']) >= 0; }).length;
+      var b = el('button', i === cur ? 'on' : '', t.name + '（' + n + '）');
+      b.onclick = function () { cur = i; draw(); };
+      tabs.appendChild(b);
+    });
+    var box = document.getElementById('list'); box.innerHTML = '';
+    var items = all.filter(function (x) { return TABS[cur].has.indexOf(x['状態']) >= 0; });
+    if (!items.length) { box.appendChild(el('p', 'empty', 'ありません。')); return; }
+    items.forEach(function (x) { box.appendChild(card(x)); });
+  }
+
+  function card(x) {
+    var c = el('div', 'card');
+    c.appendChild(el('div', 'meta', '#' + x['番号'] + '　' + x['アプリ名'] + '　' + x['受付日時'] + (x['名前'] ? '　' + x['名前'] : '') + '　［' + x['状態'] + '］'));
+    if (x['要約']) c.appendChild(el('div', 'yo', x['要約']));
+    c.appendChild(el('div', 'q', x['本文']));
+    if (x['変更案']) c.appendChild(row('変えること', x['変更案']));
+    if (x['手間']) c.appendChild(row('手間', x['手間'], 'pill p-' + x['手間']));
+    if (x['おすすめ']) {
+      var r = row('おすすめ', x['おすすめ'], 'pill p-' + x['おすすめ']);
+      if (x['理由']) r.appendChild(el('span', '', '　' + x['理由']));
+      c.appendChild(r);
+    }
+    if (x['まとめ先']) c.appendChild(row('似た要望', x['まとめ先'] + ' とほぼ同じ'));
+    if (x['田中さんのメモ']) c.appendChild(row('メモ', x['田中さんのメモ']));
+    if (x['結果']) c.appendChild(row('結果', x['結果']));
+    if (x['PR']) { var p = row('PR', ''); var a = el('a', '', x['PR']); a.href = x['PR']; p.appendChild(a); c.appendChild(p); }
+    if (x['画面URL']) { var u = row('画面', ''); var a2 = el('a', '', '開く'); a2.href = x['画面URL']; u.appendChild(a2); c.appendChild(u); }
+
+    if (['承認待ち', '保留', '承認', '見送り'].indexOf(x['状態']) >= 0) {
+      var memo = el('textarea'); memo.placeholder = 'メモ（任意。Claude への注文や見送りの理由など）'; memo.value = x['田中さんのメモ'] || '';
+      c.appendChild(memo);
+      var acts = el('div', 'acts');
+      [['承認', 'ok'], ['保留', ''], ['見送り', 'no']].forEach(function (b) {
+        if (b[0] === x['状態']) return;
+        var btn = el('button', b[1], b[0]);
+        btn.onclick = function () {
+          acts.querySelectorAll('button').forEach(function (z) { z.disabled = true; });
+          google.script.run.withSuccessHandler(function () { x['状態'] = b[0]; x['田中さんのメモ'] = memo.value; draw(); })
+            .withFailureHandler(function (e) { alert('できませんでした：' + e.message); acts.querySelectorAll('button').forEach(function (z) { z.disabled = false; }); })
+            .shounin_kimeru(K, x['番号'], b[0], memo.value);
+        };
+        acts.appendChild(btn);
+      });
+      c.appendChild(acts);
+    }
+    return c;
+  }
+
+  load();
+</script>
+</body>
+</html>
