@@ -44,6 +44,7 @@ function doPost(e) {
     if (d.action === 'ichiran') return json_(workerIchiran_(d));
     if (d.action === 'kekka') return json_(workerKekka_(d));
     if (d.action === 'tameshi') { checkWorker_(d); tameshi_okuru(); return json_({ ok: true }); }
+    if (d.action === 'tenken_page') { checkWorker_(d); return json_(tenkenPage_()); }
     return json_({ ok: false, error: '知らない頼みです' });
   } catch (err) {
     console.error(err);
@@ -271,6 +272,14 @@ function shounin_kimeru(k, bangou, joutai, memo) {
   if (['承認待ち', '保留', '承認', '見送り'].indexOf(r.obj['状態']) < 0) throw new Error('#' + bangou + ' はいま「' + r.obj['状態'] + '」なので変えられません');
   setCells_(sh, r.rowNo, { '状態': joutai, '決めた日時': new Date(), '田中さんのメモ': String(memo || '').slice(0, 1000) });
   return true;
+}
+
+/** 承認ページを実際に組み立て、埋めこまれた合言葉で一覧が読めるかを確かめる（合言葉は返さない） */
+function tenkenPage_() {
+  var html = doGet({ parameter: { k: prop_('ADMIN_KEY') } }).getContent();
+  var m = html.match(/var K = ("[^"\n]*");/);
+  if (!m) return { ok: false, error: '承認ページに合言葉が正しく埋めこまれていません' };
+  return { ok: true, kensu: shounin_ichiran(JSON.parse(m[1])).length };
 }
 
 function checkAdmin_(k) {

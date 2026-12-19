@@ -38,7 +38,7 @@
   <div id="list"><p class="empty">読みこんでいます…</p></div>
 </main>
 <script>
-  var K = <?= JSON.stringify(k) ?>;
+  var K = <?!= JSON.stringify(k) ?>; // k は ADMIN_KEY と一致を確かめたあとの値だけ。「!」なしの書き方だと引用符が二重になり一致しない
   var TABS = [
     { name: '承認待ち', has: ['承認待ち'] },
     { name: '保留', has: ['保留'] },
