@@ -1,7 +1,8 @@
 /* ============================================================
    要望の窓（youbou-mado）
-   アプリの画面の上に「💡 このアプリ、もっとこうしてほしい」の細い帯を出し、
-   タップすると要望を書いて送れる窓を開く。
+   アプリの上の帯（印刷・注意などのボタンが並ぶところ）に「要望」ボタンを1つ足し、
+   押すと要望を書いて送信できる小さな窓（ポップアップ）を開く。
+   ボタンを置く場所が見つからないアプリでは、画面のいちばん上に細い帯を出す。
 
    各アプリには、次の1行を足すだけ（</body> の直前がおすすめ）:
      <script src="https://tanaka19830210-rgb.github.io/youbou-mado/mado.js" data-app="sougei" defer></script>
@@ -9,7 +10,10 @@
    使える印（data-…）:
      data-app          … アプリの番号（受け口の「アプリ」タブにある id）。必須
      data-user-key     … ログイン名を読む localStorage のキー。中身が JSON なら name か email を使う
-     data-skip-params  … この URL の印があるときは帯を出さない（例: "render"。画像づくり用の画面など）
+     data-mount        … ボタンを置く入れ物（CSS の書き方。例: ".bar"）。無ければ細い帯を出す
+     data-before       … 入れ物の中で、このボタンの前に置く（例: "#print"）。無ければ入れ物の最後
+     data-button-class … ボタンに付ける class（そのアプリのボタンと同じ見た目にする。例: "tb"）
+     data-skip-params  … この URL の印があるときは出さない（例: "render"。画像づくり用の画面など）
      data-endpoint     … 受け口の URL を変えたいときだけ（ふだんは書かない）
 
    このファイルは公開されます。秘密・お名前は書かないこと。
@@ -28,6 +32,9 @@
   var cfg = {
     app: me.dataset.app,
     userKey: me.dataset.userKey || '',
+    mount: me.dataset.mount || '',
+    before: me.dataset.before || '',
+    btnClass: me.dataset.buttonClass || '',
     skip: (me.dataset.skipParams || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean),
     endpoint: me.dataset.endpoint || ENDPOINT
   };
@@ -68,7 +75,9 @@
     '#ym-box .ym-msg{min-height:1.4em;font-size:14px;margin-top:6px;}',
     '#ym-box .ym-msg.err{color:#c0392b;}',
     '#ym-box .ym-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;}',
-    '@media print{#ym-band,#ym-shade{display:none!important;}}'
+    '#ym-btn svg{width:18px;height:18px;fill:currentColor;flex:none;}',
+    '#ym-btn.ym-own{display:inline-flex;align-items:center;gap:5px;font:600 14px system-ui,sans-serif;padding:6px 12px;border-radius:9px;border:1px solid #ccc;background:#fff;cursor:pointer;}',
+    '@media print{#ym-band,#ym-btn,#ym-shade{display:none!important;}}'
   ].join('');
 
   function el(tag, attrs, text) {
@@ -89,7 +98,7 @@
     var msg = el('div', { 'class': 'ym-msg', 'aria-live': 'polite' });
     var acts = el('div', { 'class': 'ym-acts' });
     var cancel = el('button', { type: 'button' }, 'やめる');
-    var send = el('button', { type: 'button', 'class': 'ym-go' }, '送る');
+    var send = el('button', { type: 'button', 'class': 'ym-go' }, '送信');
     acts.appendChild(cancel); acts.appendChild(send);
     box.appendChild(ta); box.appendChild(hp); box.appendChild(msg); box.appendChild(acts);
     shade.appendChild(box);
@@ -102,7 +111,7 @@
 
     send.addEventListener('click', function () {
       var text = ta.value.trim();
-      if (!text) { msg.className = 'ym-msg err'; msg.textContent = '要望を書いてから「送る」を押してください。'; return; }
+      if (!text) { msg.className = 'ym-msg err'; msg.textContent = '要望を書いてから「送信」を押してください。'; return; }
       send.disabled = true; cancel.disabled = true; ta.readOnly = true;
       msg.className = 'ym-msg'; msg.textContent = '送っています…';
       var payload = {
@@ -129,15 +138,32 @@
       }).catch(function (e) {
         send.disabled = false; cancel.disabled = false; ta.readOnly = false;
         msg.className = 'ym-msg err';
-        msg.textContent = '送れませんでした。時間をおいて、もう一度「送る」を押してください。（' + (e && e.message ? e.message : e) + '）';
+        msg.textContent = '送れませんでした。時間をおいて、もう一度「送信」を押してください。（' + (e && e.message ? e.message : e) + '）';
       });
     });
   }
 
+  var BULB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21h6v-1H9v1zm3-19a7 7 0 00-4 12.7V17a1 1 0 001 1h6a1 1 0 001-1v-2.3A7 7 0 0012 2zm2.9 11.6l-.9.6V16h-4v-1.8l-.9-.6A5 5 0 1114.9 13.6z"/></svg>';
+
+  /** アプリの帯の中にボタンを置く。置けたら true */
+  function mountButton() {
+    if (!cfg.mount) return false;
+    var box = document.querySelector(cfg.mount);
+    if (!box) return false;
+    var btn = el('button', { id: 'ym-btn', type: 'button', 'class': cfg.btnClass || 'ym-own', title: 'このアプリへの要望を送る', 'aria-label': 'このアプリへの要望を送る' });
+    btn.innerHTML = BULB + '<span>要望</span>';
+    btn.addEventListener('click', openBox);
+    var ref = cfg.before ? box.querySelector(cfg.before) : null;
+    if (ref && ref.parentNode) ref.parentNode.insertBefore(btn, ref);
+    else box.appendChild(btn);
+    return true;
+  }
+
   function mount() {
-    if (document.getElementById('ym-band')) return;
+    if (document.getElementById('ym-band') || document.getElementById('ym-btn')) return;
     var style = el('style'); style.textContent = CSS;
     document.head.appendChild(style);
+    if (mountButton()) return;
     var band = el('button', { id: 'ym-band', type: 'button' }, '💡 このアプリ、もっとこうしてほしい');
     band.addEventListener('click', openBox);
     document.body.insertBefore(band, document.body.firstChild);
