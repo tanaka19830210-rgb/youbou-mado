@@ -14,7 +14,13 @@
      data-before       … 入れ物の中で、このボタンの前に置く（例: "#print"）。無ければ入れ物の最後
      data-button-class … ボタンに付ける class（そのアプリのボタンと同じ見た目にする。例: "tb"）
      data-skip-params  … この URL の印があるときは出さない（例: "render"。画像づくり用の画面など）
+     data-watch        … "1" にすると、画面が作りなおされてボタンが消えても置きなおす（Next.js などのアプリ用）。
+                         置き場所が無い画面では何も出さない（細い帯も出さない）
+     data-quiet        … "1" にすると、置き場所が無いときに細い帯を出さない
      data-endpoint     … 受け口の URL を変えたいときだけ（ふだんは書かない）
+
+   画面の URL は「?」より後ろ（合言葉などが入ることがある）を送りません。
+   個人情報を扱うアプリでは、このファイルを読みこまず、中身を写して使います（tools/utsusu.js）。
 
    このファイルは公開されます。秘密・お名前は書かないこと。
    ============================================================ */
@@ -36,6 +42,8 @@
     before: me.dataset.before || '',
     btnClass: me.dataset.buttonClass || '',
     skip: (me.dataset.skipParams || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+    watch: me.dataset.watch === '1',
+    quiet: me.dataset.quiet === '1' || me.dataset.watch === '1',
     endpoint: me.dataset.endpoint || ENDPOINT
   };
 
@@ -75,6 +83,7 @@
     '#ym-box .ym-msg{min-height:1.4em;font-size:14px;margin-top:6px;}',
     '#ym-box .ym-msg.err{color:#c0392b;}',
     '#ym-box .ym-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;}',
+    ':where(#ym-btn){display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;}',
     '#ym-btn svg{width:18px;height:18px;fill:currentColor;flex:none;}',
     '#ym-btn.ym-own{display:inline-flex;align-items:center;gap:5px;font:600 14px system-ui,sans-serif;padding:6px 12px;border-radius:9px;border:1px solid #ccc;background:#fff;cursor:pointer;}',
     '@media print{#ym-band,#ym-btn,#ym-shade{display:none!important;}}'
@@ -117,13 +126,14 @@
       var payload = {
         action: 'youbou',
         app: cfg.app,
-        url: String(location.href).slice(0, 500),
+        url: String(location.origin + location.pathname).slice(0, 500), // 「?」より後ろは送らない（合言葉が入るアプリがある）
         text: text.slice(0, MAX_LEN),
         name: userName(),
         hp: hp.value
       };
       fetch(cfg.endpoint, {
         method: 'POST',
+        referrerPolicy: 'no-referrer',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 事前確認（CORS）を起こさない形
         body: JSON.stringify(payload)
       }).then(function (r) { return r.json(); }).then(function (out) {
@@ -161,14 +171,20 @@
 
   function mount() {
     if (document.getElementById('ym-band') || document.getElementById('ym-btn')) return;
-    var style = el('style'); style.textContent = CSS;
-    document.head.appendChild(style);
-    if (mountButton()) return;
+    if (!document.getElementById('ym-style')) {
+      var style = el('style', { id: 'ym-style' }); style.textContent = CSS;
+      document.head.appendChild(style);
+    }
+    if (mountButton() || cfg.quiet) return;
     var band = el('button', { id: 'ym-band', type: 'button' }, '💡 このアプリ、もっとこうしてほしい');
     band.addEventListener('click', openBox);
     document.body.insertBefore(band, document.body.firstChild);
   }
 
-  if (document.body) mount();
-  else document.addEventListener('DOMContentLoaded', mount);
+  function start() {
+    mount();
+    if (cfg.watch) setInterval(mount, 1000);
+  }
+  if (document.body) start();
+  else document.addEventListener('DOMContentLoaded', start);
 })();
