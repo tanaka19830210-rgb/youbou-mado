@@ -73,8 +73,8 @@
     '#ym-shade{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;}',
     '#ym-box{background:#fff;color:#222;width:100%;max-width:480px;border-radius:14px;padding:16px;box-sizing:border-box;box-shadow:0 10px 30px rgba(0,0,0,.25);',
     'font:15px/1.6 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;-webkit-user-select:text;user-select:text;}',
-    '#ym-box h2{font-size:17px;margin:0 0 6px;}',
-    '#ym-box p{margin:0 0 8px;color:#555;font-size:13px;}',
+    '#ym-box h2{font-size:17px;line-height:1.5;margin:0 0 6px;padding:0;border:0;background:none;color:#222;text-align:left;}',
+    '#ym-box p{margin:0 0 8px;padding:0;background:none;text-align:left;color:#555;font-size:13px;}',
     '#ym-box textarea{width:100%;box-sizing:border-box;min-height:120px;font:16px/1.5 inherit;padding:8px;border:1px solid #bbb;border-radius:8px;resize:vertical;-webkit-user-select:text;user-select:text;}',
     '#ym-box .ym-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;}',
     '#ym-box button{font:600 15px inherit;padding:8px 16px;border-radius:8px;border:1px solid #bbb;background:#fff;cursor:pointer;}',
@@ -84,6 +84,7 @@
     '#ym-box .ym-msg.err{color:#c0392b;}',
     '#ym-box .ym-hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0;}',
     ':where(#ym-btn){display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap;}',
+    ':where(.ym-own){margin:0 0 0 8px;}',
     '#ym-btn svg{width:18px;height:18px;fill:currentColor;flex:none;}',
     '#ym-btn.ym-own{display:inline-flex;align-items:center;gap:5px;font:600 14px system-ui,sans-serif;padding:6px 12px;border-radius:9px;border:1px solid #ccc;background:#fff;cursor:pointer;}',
     '@media print{#ym-band,#ym-btn,#ym-shade{display:none!important;}}'
