@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  var ENDPOINT = 'https://script.google.com/macros/s/AKfycbxUmJJJMgVJGs9mKFX2VMbQpDpZmkw8Fzs-2Ncn4fIY0Hj71_1p8nJRahUhshBC2hgC/exec';
+  var ENDPOINT = 'https://script.google.com/macros/s/AKfycbySpJXH6nNO7MdZ6b79kLCfbTgOZGBuj_uo0tPZ4lfaf_VkDElbmoIKMzc09KsS-Ywn/exec';
   var MAX_LEN = 2000;
 
   var me = document.currentScript;

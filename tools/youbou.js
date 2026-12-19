@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const ENDPOINT = 'https://script.google.com/macros/s/AKfycbxUmJJJMgVJGs9mKFX2VMbQpDpZmkw8Fzs-2Ncn4fIY0Hj71_1p8nJRahUhshBC2hgC/exec';
+const ENDPOINT = 'https://script.google.com/macros/s/AKfycbySpJXH6nNO7MdZ6b79kLCfbTgOZGBuj_uo0tPZ4lfaf_VkDElbmoIKMzc09KsS-Ywn/exec';
 
 function readKey() {
   const f = path.join(os.homedir(), '.youbou-mado', 'worker-key.txt');

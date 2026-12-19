@@ -8,15 +8,15 @@
  *   → 田中さんが承認ページで 承認／見送り／保留 を押す
  *   → Claude Code が「承認」を直し、結果を書き戻す（doPost action=ichiran / kekka）
  *
- * スクリプト プロパティ（田中さんが入れるもの）：
- *   ANTHROPIC_API_KEY
- *   LW_CLIENT_ID / LW_CLIENT_SECRET / LW_SERVICE_ACCOUNT / LW_PRIVATE_KEY / LW_BOT_ID / LW_USER_ID
+ * 田中さんが入れるもの（スクリプト プロパティ）：ANTHROPIC_API_KEY だけ
+ * LINE WORKS の鍵：既存の「LINE WORKS通知ライブラリ」（LineWorksNotifier）が持っている。ここでは持たない
+ * 送り先の Bot・宛先：Settei.js（git に入れない。clasp では送る）の SETTEI
  * junbi が自分で作るもの：SHEET_ID・ADMIN_KEY・NEXT_ID
  *
  * このファイルは公開リポジトリに入る。シートID・鍵・お名前は書かない。
  */
 
-var EXEC_URL = 'https://script.google.com/macros/s/AKfycbxUmJJJMgVJGs9mKFX2VMbQpDpZmkw8Fzs-2Ncn4fIY0Hj71_1p8nJRahUhshBC2hgC/exec';
+var EXEC_URL = 'https://script.google.com/macros/s/AKfycbySpJXH6nNO7MdZ6b79kLCfbTgOZGBuj_uo0tPZ4lfaf_VkDElbmoIKMzc09KsS-Ywn/exec';
 // Claude Code の鍵の指紋（SHA-256）。鍵そのものは田中さんのPCの ~/.youbou-mado/worker-key.txt にだけある
 var WORKER_KEY_SHA256 = 'f9ae207aa4b625f7d2f77fc9656bc7b5107f96dfb5c154077cf9679feb671e89';
 
@@ -339,12 +339,14 @@ function shouninUrl_() { return EXEC_URL + '?k=' + encodeURIComponent(prop_('ADM
 var LW_API = 'https://www.worksapis.com/v1.0';
 
 function lwSendText_(text) {
-  var bot = prop_('LW_BOT_ID');
-  var user = prop_('LW_USER_ID');
+  var bot = settei_('LW_BOT_ID');
+  var user = settei_('LW_USER_ID');
+  var token = LineWorksNotifier.getAccessToken();
+  if (!token) throw new Error('LINE WORKS の通行証が取れませんでした（LINE WORKS通知ライブラリの設定を確かめる）');
   var res = UrlFetchApp.fetch(LW_API + '/bots/' + bot + '/users/' + encodeURIComponent(user) + '/messages', {
     method: 'post',
     contentType: 'application/json',
-    headers: { Authorization: 'Bearer ' + lwToken_() },
+    headers: { Authorization: 'Bearer ' + token },
     payload: JSON.stringify({ content: { type: 'text', text: text } }),
     muteHttpExceptions: true
   });
@@ -352,38 +354,11 @@ function lwSendText_(text) {
   if (code < 200 || code >= 300) throw new Error('LINE WORKS 送信エラー ' + code + ': ' + res.getContentText().slice(0, 300));
 }
 
-function lwToken_() {
-  var cache = CacheService.getScriptCache();
-  var hit = cache.get('LW_TOKEN');
-  if (hit) return hit;
-  var now = Math.floor(Date.now() / 1000);
-  var enc = function (o) { return Utilities.base64EncodeWebSafe(JSON.stringify(o)).replace(/=+$/, ''); };
-  var input = enc({ alg: 'RS256', typ: 'JWT' }) + '.' +
-    enc({ iss: prop_('LW_CLIENT_ID'), sub: prop_('LW_SERVICE_ACCOUNT'), iat: now, exp: now + 3600 });
-  var sig = Utilities.base64EncodeWebSafe(Utilities.computeRsaSha256Signature(input, privateKeyPem_())).replace(/=+$/, '');
-  var res = UrlFetchApp.fetch('https://auth.worksmobile.com/oauth2/v2.0/token', {
-    method: 'post',
-    payload: {
-      assertion: input + '.' + sig,
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      client_id: prop_('LW_CLIENT_ID'),
-      client_secret: prop_('LW_CLIENT_SECRET'),
-      scope: 'bot'
-    },
-    muteHttpExceptions: true
-  });
-  if (res.getResponseCode() !== 200) throw new Error('LINE WORKS 認証エラー ' + res.getResponseCode());
-  var token = JSON.parse(res.getContentText()).access_token;
-  cache.put('LW_TOKEN', token, 50 * 60);
-  return token;
-}
-
-/** プロパティに貼った鍵は改行がつぶれていることがあるので、PEM の形に組み直す */
-function privateKeyPem_() {
-  var body = prop_('LW_PRIVATE_KEY')
-    .replace(/-----(BEGIN|END)[A-Z ]*PRIVATE KEY-----/g, '')
-    .replace(/\\n/g, '').replace(/\s+/g, '');
-  return '-----BEGIN PRIVATE KEY-----\n' + body.match(/.{1,64}/g).join('\n') + '\n-----END PRIVATE KEY-----\n';
+/** 送り先の設定。Settei.js の SETTEI → スクリプト プロパティ の順で探す */
+function settei_(k) {
+  var v = (typeof SETTEI !== 'undefined' && SETTEI[k]) || PropertiesService.getScriptProperties().getProperty(k);
+  if (!v) throw new Error('設定 ' + k + ' がありません');
+  return String(v);
 }
 
 /* ---------------- 準備（エディタから田中さんが1回流す） ---------------- */
@@ -432,8 +407,9 @@ function junbi() {
 /** 入っているはずのプロパティがそろっているか（値は出さない） */
 function tenken_() {
   var p = PropertiesService.getScriptProperties().getProperties();
-  return ['ANTHROPIC_API_KEY', 'LW_CLIENT_ID', 'LW_CLIENT_SECRET', 'LW_SERVICE_ACCOUNT', 'LW_PRIVATE_KEY', 'LW_BOT_ID', 'LW_USER_ID', 'SHEET_ID', 'ADMIN_KEY']
-    .map(function (k) { return k + (p[k] ? '◯' : '✕'); });
+  var s = typeof SETTEI !== 'undefined' ? SETTEI : {};
+  return ['ANTHROPIC_API_KEY', 'SHEET_ID', 'ADMIN_KEY'].map(function (k) { return k + (p[k] ? '◯' : '✕'); })
+    .concat(['LW_BOT_ID', 'LW_USER_ID'].map(function (k) { return k + ((s[k] || p[k]) ? '◯' : '✕'); }));
 }
 
 /** プロパティがそろっているかを見る（値は出さない） */

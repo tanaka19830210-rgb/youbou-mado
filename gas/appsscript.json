@@ -1,6 +1,15 @@
 {
   "timeZone": "Asia/Tokyo",
-  "dependencies": {},
+  "dependencies": {
+    "libraries": [
+      {
+        "userSymbol": "LineWorksNotifier",
+        "libraryId": "1ElNHhC2yruW43ciXMKcExthj8QxRipejUEQYkkbCrul9bpQdhsB5Rbyr",
+        "version": "1",
+        "developmentMode": false
+      }
+    ]
+  },
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
   "webapp": {
