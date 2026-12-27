@@ -35,6 +35,7 @@
   .flash{background:#e3f4e5;border-radius:10px;padding:10px 12px;margin:0 0 10px;font-weight:700;color:#226b2c;}
   .hint{color:#666;font-size:13px;margin-top:4px;}
   a{color:#2a6fb5;word-break:break-all;}
+  .toorazu{margin:8px 0;padding:8px 10px;border-radius:8px;background:#fdecea;border:1px solid #e0a39c;color:#a5281b;font-weight:700;font-size:14px}
 </style>
 </head>
 <body>
@@ -112,6 +113,11 @@
     }
     if (x['まとめ先']) c.appendChild(row('似た要望', x['まとめ先'] + ' とほぼ同じ'));
     if (x['注文の履歴']) c.appendChild(el('div', 'rireki', 'これまでのやりとり\n' + x['注文の履歴']));
+    // だれが進めたかを見分ける：承認ページで決めた日時を出す。承認ページを通っていないものは、そう書く
+    var susunda = ['承認', '作業中', '直した', '直せなかった'].indexOf(x['状態']) >= 0;
+    var toorazu = susunda && (!x['決めた日時'] || (['承認', '作業中'].indexOf(x['状態']) >= 0 && x['印'] !== 'あり'));
+    if (toorazu) c.appendChild(el('div', 'toorazu', '⚠ 承認ページを通っていません（田中さんが押した記録がありません）'));
+    else if (x['決めた日時']) c.appendChild(row(susunda ? '承認した日時' : '決めた日時', x['決めた日時']));
     if (x['田中さんのメモ']) c.appendChild(row('メモ', x['田中さんのメモ']));
     if (x['結果']) c.appendChild(row('結果', x['結果']));
     if (x['PR']) { var p = row('PR', ''); var a = el('a', '', x['PR']); a.href = x['PR']; p.appendChild(a); c.appendChild(p); }

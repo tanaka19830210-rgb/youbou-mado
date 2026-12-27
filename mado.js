@@ -9,7 +9,8 @@
 
    使える印（data-…）:
      data-app          … アプリの番号（受け口の「アプリ」タブにある id）。必須
-     data-user-key     … ログイン名を読む localStorage のキー。中身が JSON なら name か email を使う
+     data-user-key     … ログインした人を読む localStorage のキー。中身が JSON なら 名前（name / displayName）と
+                         アカウント（email / id）を「名前（アカウント）」の形で送る。田中さんが送った人に聞けるようにするため
      data-mount        … ボタンを置く入れ物（CSS の書き方。例: ".bar"）。無ければ細い帯を出す
      data-before       … 入れ物の中で、このボタンの前に置く（例: "#print"）。無ければ入れ物の最後
      data-button-class … ボタンに付ける class（そのアプリのボタンと同じ見た目にする。例: "tb"）
@@ -59,7 +60,12 @@
       if (!raw) return '';
       try {
         var o = JSON.parse(raw);
-        if (o && typeof o === 'object') return String(o.name || o.email || '').slice(0, 100);
+        if (o && typeof o === 'object') {
+          // 名前と、連絡のつくアカウント（メールなど）の両方があれば「名前（アカウント）」にする
+          var nm = String(o.name || o.displayName || '').trim();
+          var ac = String(o.email || o.id || '').trim();
+          return (nm && ac && nm !== ac ? nm + '（' + ac + '）' : (nm || ac)).slice(0, 100);
+        }
         return String(o).slice(0, 100);
       } catch (e) { return String(raw).slice(0, 100); }
     } catch (e) { return ''; }

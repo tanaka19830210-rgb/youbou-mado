@@ -5,7 +5,7 @@
  *   アプリの帯から要望が届く（doPost action=youbou）→ シート「要望」に1行（状態＝新規）
  *   → すぐ teian_suru が動き、Claude が提案を書く（状態＝承認待ち）
  *   → 毎日 17時に tsuuchi_suru が LINE WORKS へ「承認待ち○件」と承認ページのリンクを送る
- *   → 田中さんが承認ページで決める
+ *   → 田中さんが承認ページで決める（「承認」には承認の印が付く。印の無い「承認」は直さない）
  *        このまま承認 … 状態＝承認。Claude Code（毎時の見回り）が直す
  *        注文をつける … 状態＝作りなおし → Claude が注文を入れて提案を作りなおす
  *                        → すぐ LINE WORKS へ「これでいいですか？」→ もう一度 承認ページで決める
@@ -31,7 +31,7 @@ var SHEET_APPS = 'アプリ';
 var COLS = ['番号', '受付日時', 'アプリ', '画面URL', '本文', '名前', '状態',
   '要約', '変更案', '手間', 'おすすめ', '理由', 'まとめ先',
   '決めた日時', '田中さんのメモ', '結果', 'PR', '直した日時',
-  '注文の履歴', '作りなおし回数', 'Claude Codeからの確認', '作業開始'];
+  '注文の履歴', '作りなおし回数', 'Claude Codeからの確認', '作業開始', '承認の印'];
 var APP_COLS = ['id', '名前', '説明', 'リポジトリ', '有効'];
 var JOUTAI_KIMERU = ['承認', '見送り', '保留', '作りなおし'];
 var JOUTAI_KEKKA = ['作業中', '直した', '直せなかった', '確認'];
@@ -310,6 +310,8 @@ function shounin_ichiran(k) {
     var o = r.obj, x = {};
     COLS.forEach(function (c) { x[c] = o[c] instanceof Date ? fmt_(o[c]) : (o[c] === undefined ? '' : String(o[c])); });
     x['アプリ名'] = apps[o['アプリ']] || o['アプリ'];
+    delete x['承認の印'];
+    x['印'] = inOk_(o) ? 'あり' : 'なし';
     return x;
   });
   return list.reverse(); // 新しい順
@@ -326,7 +328,10 @@ function shounin_kimeru(k, bangou, joutai, memo) {
   var r = findRow_(sh, bangou);
   if (!r) throw new Error('#' + bangou + ' が見つかりません');
   if (['承認待ち', '提案できず', '保留', '承認', '見送り'].indexOf(r.obj['状態']) < 0) throw new Error('#' + bangou + ' はいま「' + r.obj['状態'] + '」なので変えられません');
-  var v = { '状態': joutai, '決めた日時': new Date(), '田中さんのメモ': memo };
+  var now = new Date();
+  var v = { '状態': joutai, '決めた日時': now, '田中さんのメモ': memo };
+  // 承認の印。承認ページで「承認」を押したときだけ付く。ほかの決め方をしたら消す
+  v['承認の印'] = joutai === '承認' ? inTsukuru_(r.obj, now.getTime()) : '';
   var q = String(r.obj['Claude Codeからの確認'] || '');
   if (q) { // Claude Code からの確認に答えた。やりとりを履歴へ移す
     v['注文の履歴'] = rireki_(r.obj['注文の履歴'], 'Claude Code の確認：' + q + ' → 田中さんの答え：' + (joutai === '作りなおし' ? '注文あり（次の行）' : joutai));
@@ -335,6 +340,69 @@ function shounin_kimeru(k, bangou, joutai, memo) {
   setCells_(sh, r.rowNo, v);
   if (joutai === '作りなおし') yoyaku_teian_();
   return joutai;
+}
+
+/* ---------------- 承認の印 ----------------
+ * 「承認」は承認ページのボタンでだけ付けられる、という決まりを守るための印。
+ * 表（スプレッドシート）の「状態」を手で「承認」に書き換えても、印は作れないので直しに進まない。
+ * 印 ＝ 'v1.' + 時刻 + '.' + HMAC-SHA256（番号・変更案・時刻）。鍵はスクリプト プロパティ SHOUNIN_SECRET（表にも git にも無い）。
+ * 変更案を入れているので、承認したあとで案を書き換えられても進まない。番号を入れているので、ほかの行へ写しても合わない。
+ */
+function inSecret_() {
+  var props = PropertiesService.getScriptProperties();
+  var s = props.getProperty('SHOUNIN_SECRET');
+  if (s) return s;
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    s = props.getProperty('SHOUNIN_SECRET');
+    if (!s) { s = Utilities.getUuid() + Utilities.getUuid() + Utilities.getUuid(); props.setProperty('SHOUNIN_SECRET', s); }
+  } finally { lock.releaseLock(); }
+  return s;
+}
+
+function inHmac_(o, ts) {
+  var msg = [Number(o['番号']), String(o['変更案'] || ''), String(ts)].join('\n');
+  return Utilities.computeHmacSha256Signature(Utilities.newBlob(msg).getBytes(), Utilities.newBlob(inSecret_()).getBytes())
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+
+function inTsukuru_(o, ts) { return 'v1.' + ts + '.' + inHmac_(o, ts); }
+
+function inOk_(o) {
+  var m = String(o['承認の印'] || '').match(/^v1\.(\d{10,16})\.([0-9a-f]{64})$/);
+  if (!m) return false;
+  var want = inHmac_(o, m[1]), diff = 0;
+  for (var i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ m[2].charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * 「承認」「作業中」なのに印が合わない行を、承認待ちへ戻して田中さんに知らせる。
+ * 直す係が一覧を読むたびに動く。戻したあとは承認待ちなので、同じ知らせは二度出ない。
+ */
+function inNashiModosu_() {
+  var sh = sheet_(SHEET_YOUBOU);
+  var bad = rows_(sh).filter(function (r) { return ['承認', '作業中'].indexOf(r.obj['状態']) >= 0 && !inOk_(r.obj); });
+  bad.forEach(function (r) {
+    var o = r.obj;
+    setCells_(sh, r.rowNo, {
+      '状態': '承認待ち', '承認の印': '',
+      '注文の履歴': rireki_(o['注文の履歴'], '（自動）「' + o['状態'] + '」になっていましたが、承認ページを通っていなかったので、承認待ちへ戻しました')
+    });
+    var appName = (appOf_(o['アプリ']) || {})['名前'] || o['アプリ'];
+    try {
+      shiraseru_([
+        '【要望の窓】#' + o['番号'] + '（' + appName + '）承認ページを通っていない「' + o['状態'] + '」がありました。直さずに、承認待ちへ戻しました。',
+        '',
+        '要望：' + mijikaku_(o['要約'], 100),
+        '',
+        '進めてよければ、承認ページで「このまま承認」を押してください。',
+        cardUrl_(o['番号'])
+      ].join('\n'));
+    } catch (e) { console.error('印なしの知らせを送れませんでした: ' + e.message); }
+  });
+  return bad.map(function (r) { return Number(r.obj['番号']); });
 }
 
 /** 承認ページを実際に組み立て、埋めこまれた合言葉で一覧が読めるかを確かめる（合言葉は返さない） */
@@ -360,6 +428,7 @@ function checkWorker_(d) {
 /** 状態を指定して一覧を返す（ふだんは「承認」と「作業中」） */
 function workerIchiran_(d) {
   checkWorker_(d);
+  var modoshita = inNashiModosu_(); // 承認ページを通っていない「承認」は、ここで承認待ちへ戻る
   var want = d.joutai && d.joutai.length ? d.joutai : ['承認', '作業中'];
   var apps = {};
   rows_(sheet_(SHEET_APPS)).forEach(function (r) { apps[r.obj.id] = r.obj; });
@@ -368,9 +437,10 @@ function workerIchiran_(d) {
       var x = {};
       COLS.forEach(function (c) { x[c] = r.obj[c] instanceof Date ? fmt_(r.obj[c]) : r.obj[c]; });
       x.app = apps[r.obj['アプリ']] || null;
+      delete x['承認の印'];
       return x;
     });
-  return { ok: true, items: items };
+  return { ok: true, items: items, modoshita: modoshita };
 }
 
 function workerKekka_(d) {
@@ -380,6 +450,7 @@ function workerKekka_(d) {
   var r = findRow_(sh, d.bangou);
   if (!r) throw new Error('#' + d.bangou + ' が見つかりません');
   if (['承認', '作業中'].indexOf(r.obj['状態']) < 0) throw new Error('#' + d.bangou + ' は承認されていません（' + r.obj['状態'] + '）');
+  if (!inOk_(r.obj)) { inNashiModosu_(); throw new Error('#' + d.bangou + ' は承認ページを通っていません。承認待ちへ戻しました'); }
   var o = r.obj;
   var appName = (appOf_(o['アプリ']) || {})['名前'] || o['アプリ'];
   var atama = '【要望の窓】#' + o['番号'] + '（' + appName + '）';
@@ -387,7 +458,7 @@ function workerKekka_(d) {
 
   if (d.joutai === '確認') { // 取りかかる前に田中さんへ聞く。承認待ちへ戻す
     if (!kekka) throw new Error('確認は --kekka に聞きたいことを書く');
-    setCells_(sh, r.rowNo, { '状態': '承認待ち', 'Claude Codeからの確認': kekka });
+    setCells_(sh, r.rowNo, { '状態': '承認待ち', 'Claude Codeからの確認': kekka, '承認の印': '' }); // 答えをもらうまで承認は無し
     var sent0 = shiraseru_([
       atama + '取りかかる前に確認です。これでいいですか？',
       '',
@@ -404,7 +475,7 @@ function workerKekka_(d) {
   if (d.kekka !== undefined) v['結果'] = kekka;
   if (d.pr !== undefined) v['PR'] = String(d.pr).slice(0, 300);
   if (d.joutai === '作業中' && o['状態'] !== '作業中') v['作業開始'] = new Date();
-  if (d.joutai === '直した' || d.joutai === '直せなかった') v['直した日時'] = new Date();
+  if (d.joutai === '直した' || d.joutai === '直せなかった') { v['直した日時'] = new Date(); v['承認の印'] = ''; } // 使いおわった印は消す（同じ印で二度は進めない）
   setCells_(sh, r.rowNo, v);
 
   var sent = null;
@@ -514,6 +585,8 @@ function junbi() {
 
   if (!props.getProperty('ADMIN_KEY')) props.setProperty('ADMIN_KEY', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
   if (!props.getProperty('NEXT_ID')) props.setProperty('NEXT_ID', '1');
+  inSecret_(); // 承認の印の鍵（無ければ作る）
+  ensureCols_(y);
 
   var handlers = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });
   if (handlers.indexOf('teian_yobi') < 0) ScriptApp.newTrigger('teian_yobi').timeBased().everyMinutes(15).create();
@@ -527,7 +600,7 @@ function junbi() {
 function tenken_() {
   var p = PropertiesService.getScriptProperties().getProperties();
   var s = typeof SETTEI !== 'undefined' ? SETTEI : {};
-  return ['ANTHROPIC_API_KEY', 'SHEET_ID', 'ADMIN_KEY'].map(function (k) { return k + (p[k] ? '◯' : '✕'); })
+  return ['ANTHROPIC_API_KEY', 'SHEET_ID', 'ADMIN_KEY', 'SHOUNIN_SECRET'].map(function (k) { return k + (p[k] ? '◯' : '✕'); })
     .concat(['LW_BOT_ID', 'LW_USER_ID'].map(function (k) { return k + ((s[k] || p[k]) ? '◯' : '✕'); }));
 }
 
