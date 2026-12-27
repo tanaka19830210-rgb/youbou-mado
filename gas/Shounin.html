@@ -28,6 +28,12 @@
   .acts button:disabled{opacity:.5;}
   .empty{color:#666;padding:10px 4px;}
   .err{color:#c0392b;}
+  .card.me{outline:3px solid #3fa34d;}
+  .kaku{background:#eef0fb;border-left:4px solid #8f9be0;padding:6px 10px;margin:6px 0;white-space:pre-wrap;}
+  .kaku b{display:block;color:#3a4aa0;}
+  .rireki{color:#666;font-size:13px;white-space:pre-wrap;margin:4px 0;}
+  .flash{background:#e3f4e5;border-radius:10px;padding:10px 12px;margin:0 0 10px;font-weight:700;color:#226b2c;}
+  .hint{color:#666;font-size:13px;margin-top:4px;}
   a{color:#2a6fb5;word-break:break-all;}
 </style>
 </head>
@@ -39,6 +45,8 @@
 </main>
 <script>
   var K = <?!= JSON.stringify(k) ?>; // k は ADMIN_KEY と一致を確かめたあとの値だけ。「!」なしの書き方だと引用符が二重になり一致しない
+  var N = <?!= JSON.stringify(n) ?>; // 知らせのリンクで指定された番号（数字だけ。無ければ空）
+  var flash = '';
   var TABS = [
     { name: '承認待ち', has: ['承認待ち', '提案できず'] },
     { name: '保留', has: ['保留'] },
@@ -53,7 +61,14 @@
   }
 
   function load() {
-    google.script.run.withSuccessHandler(function (list) { all = list; draw(); })
+    google.script.run.withSuccessHandler(function (list) {
+        all = list;
+        if (N) { // 知らせから来た：その番号がいるタブを開く
+          var me = all.filter(function (x) { return String(x['番号']) === N; })[0];
+          if (me) TABS.forEach(function (t, i) { if (t.has.indexOf(me['状態']) >= 0) cur = i; });
+        }
+        draw();
+      })
       .withFailureHandler(function (e) { document.getElementById('list').innerHTML = ''; document.getElementById('list').appendChild(el('p', 'err', '読めませんでした：' + e.message)); })
       .shounin_ichiran(K);
   }
@@ -67,17 +82,26 @@
       tabs.appendChild(b);
     });
     var box = document.getElementById('list'); box.innerHTML = '';
-    var tsukuri = all.filter(function (x) { return x['状態'] === '新規' || x['状態'] === '提案中'; }).length;
+    if (flash) box.appendChild(el('div', 'flash', flash));
+    var tsukuri = all.filter(function (x) { return ['新規', '提案中', '作りなおし'].indexOf(x['状態']) >= 0; }).length;
     if (cur === 0 && tsukuri) box.appendChild(el('p', 'empty', 'Claude が提案を作っている要望が ' + tsukuri + '件 あります。少したってから開きなおしてください。'));
     var items = all.filter(function (x) { return TABS[cur].has.indexOf(x['状態']) >= 0; });
     if (!items.length) { if (!(cur === 0 && tsukuri)) box.appendChild(el('p', 'empty', 'ありません。')); return; }
+    if (N) items.sort(function (a, b) { return (String(b['番号']) === N) - (String(a['番号']) === N); });
     items.forEach(function (x) { box.appendChild(card(x)); });
   }
 
   function card(x) {
-    var c = el('div', 'card');
+    var c = el('div', 'card' + (N && String(x['番号']) === N ? ' me' : ''));
     c.appendChild(el('div', 'meta', '#' + x['番号'] + '　' + x['アプリ名'] + '　' + x['受付日時'] + (x['名前'] ? '　' + x['名前'] : '') + '　［' + x['状態'] + '］'));
     if (x['要約']) c.appendChild(el('div', 'yo', x['要約']));
+    var kai = Number(x['作りなおし回数'] || 0);
+    if (x['状態'] === '承認待ち' && x['Claude Codeからの確認']) {
+      var kq = el('div', 'kaku'); kq.appendChild(el('b', '', 'Claude Code から、取りかかる前の確認です。これでいいですか？'));
+      kq.appendChild(document.createTextNode(x['Claude Codeからの確認'])); c.appendChild(kq);
+    } else if (x['状態'] === '承認待ち' && kai > 0) {
+      var kn = el('div', 'kaku'); kn.appendChild(el('b', '', 'ご注文を入れて作りなおしました（' + kai + '回目）。これでいいですか？')); c.appendChild(kn);
+    }
     c.appendChild(el('div', 'q', x['本文']));
     if (x['変更案']) c.appendChild(row('変えること', x['変更案']));
     if (x['手間']) c.appendChild(row('手間', x['手間'], 'pill p-' + x['手間']));
@@ -87,27 +111,50 @@
       c.appendChild(r);
     }
     if (x['まとめ先']) c.appendChild(row('似た要望', x['まとめ先'] + ' とほぼ同じ'));
+    if (x['注文の履歴']) c.appendChild(el('div', 'rireki', 'これまでのやりとり\n' + x['注文の履歴']));
     if (x['田中さんのメモ']) c.appendChild(row('メモ', x['田中さんのメモ']));
     if (x['結果']) c.appendChild(row('結果', x['結果']));
     if (x['PR']) { var p = row('PR', ''); var a = el('a', '', x['PR']); a.href = x['PR']; p.appendChild(a); c.appendChild(p); }
     if (x['画面URL']) { var u = row('画面', ''); var a2 = el('a', '', '開く'); a2.href = x['画面URL']; u.appendChild(a2); c.appendChild(u); }
 
     if (['承認待ち', '提案できず', '保留', '承認', '見送り'].indexOf(x['状態']) >= 0) {
-      var memo = el('textarea'); memo.placeholder = 'メモ（任意。Claude への注文や見送りの理由など）'; memo.value = x['田中さんのメモ'] || '';
+      var memo = el('textarea'); memo.placeholder = '注文があれば書く（例：○○はやらず、△△だけにして）。空のままなら、上の案のとおりに直します'; memo.value = x['田中さんのメモ'] || '';
       c.appendChild(memo);
       var acts = el('div', 'acts');
-      [['承認', 'ok'], ['保留', ''], ['見送り', 'no']].forEach(function (b) {
+      var hint = el('div', 'hint');
+      var kimeru = function (joutai, memoText) {
+        acts.querySelectorAll('button').forEach(function (z) { z.disabled = true; });
+        google.script.run.withSuccessHandler(function (kimatta) {
+          x['状態'] = kimatta; x['田中さんのメモ'] = memoText;
+          flash = kimatta === '承認' ? '#' + x['番号'] + ' を承認しました。1時間ほどのうちに Claude Code が取りかかり、終わったら LINE WORKS に結果を送ります。'
+            : kimatta === '作りなおし' ? '#' + x['番号'] + ' の注文を受けました。数分で案を作りなおし、LINE WORKS に「これでいいですか？」を送ります。'
+            : '#' + x['番号'] + ' を「' + kimatta + '」にしました。';
+          draw(); window.scrollTo(0, 0);
+        })
+          .withFailureHandler(function (e) { alert('できませんでした：' + e.message); acts.querySelectorAll('button').forEach(function (z) { z.disabled = false; }); })
+          .shounin_kimeru(K, x['番号'], joutai, memoText);
+      };
+      // いちばん左のボタン：注文が空なら「このまま承認」、書いてあれば「この注文で作りなおす」
+      var main = el('button', 'ok', '');
+      var nuri = function () {
+        var aru = memo.value.trim() !== '';
+        if (['承認', '見送り'].indexOf(x['状態']) >= 0 && aru && memo.value === (x['田中さんのメモ'] || '')) aru = false; // 前に書いたメモが残っているだけ
+        main.textContent = aru ? 'この注文で作りなおす' : 'このまま承認';
+        main.onclick = function () { kimeru(aru ? '作りなおし' : '承認', aru ? memo.value : ''); };
+        main.style.display = (!aru && x['状態'] === '承認') ? 'none' : '';
+        hint.textContent = aru ? '注文を入れた案を Claude が作りなおし、LINE WORKS でもう一度「これでいいですか？」とたずねます。取りかかるのはその承認のあとです。'
+          : (x['状態'] === '承認' ? '承認ずみです。Claude Code が取りかかるのを待っています。' : '承認すると、Claude Code が直して、終わったら LINE WORKS に結果を送ります。');
+      };
+      memo.oninput = nuri; nuri();
+      acts.appendChild(main);
+      [['保留', ''], ['見送り', 'no']].forEach(function (b) {
         if (b[0] === x['状態']) return;
         var btn = el('button', b[1], b[0]);
-        btn.onclick = function () {
-          acts.querySelectorAll('button').forEach(function (z) { z.disabled = true; });
-          google.script.run.withSuccessHandler(function () { x['状態'] = b[0]; x['田中さんのメモ'] = memo.value; draw(); })
-            .withFailureHandler(function (e) { alert('できませんでした：' + e.message); acts.querySelectorAll('button').forEach(function (z) { z.disabled = false; }); })
-            .shounin_kimeru(K, x['番号'], b[0], memo.value);
-        };
+        btn.onclick = function () { kimeru(b[0], memo.value); };
         acts.appendChild(btn);
       });
       c.appendChild(acts);
+      c.appendChild(hint);
     }
     return c;
   }

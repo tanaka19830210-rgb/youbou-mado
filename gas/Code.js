@@ -5,8 +5,13 @@
  *   アプリの帯から要望が届く（doPost action=youbou）→ シート「要望」に1行（状態＝新規）
  *   → すぐ teian_suru が動き、Claude が提案を書く（状態＝承認待ち）
  *   → 毎日 17時に tsuuchi_suru が LINE WORKS へ「承認待ち○件」と承認ページのリンクを送る
- *   → 田中さんが承認ページで 承認／見送り／保留 を押す
+ *   → 田中さんが承認ページで決める
+ *        このまま承認 … 状態＝承認。Claude Code（毎時の見回り）が直す
+ *        注文をつける … 状態＝作りなおし → Claude が注文を入れて提案を作りなおす
+ *                        → すぐ LINE WORKS へ「これでいいですか？」→ もう一度 承認ページで決める
  *   → Claude Code が「承認」を直し、結果を書き戻す（doPost action=ichiran / kekka）
+ *        直した／直せなかった … すぐ LINE WORKS へ結果を知らせる
+ *        確認 … 取りかかる前に田中さんへ聞きたいこと。状態＝承認待ちに戻し、すぐ LINE WORKS へ
  *
  * 田中さんが入れるもの（スクリプト プロパティ）：ANTHROPIC_API_KEY だけ
  * LINE WORKS の鍵：既存の「LINE WORKS通知ライブラリ」（LineWorksNotifier）が持っている。ここでは持たない
@@ -25,10 +30,11 @@ var SHEET_YOUBOU = '要望';
 var SHEET_APPS = 'アプリ';
 var COLS = ['番号', '受付日時', 'アプリ', '画面URL', '本文', '名前', '状態',
   '要約', '変更案', '手間', 'おすすめ', '理由', 'まとめ先',
-  '決めた日時', '田中さんのメモ', '結果', 'PR', '直した日時'];
+  '決めた日時', '田中さんのメモ', '結果', 'PR', '直した日時',
+  '注文の履歴', '作りなおし回数', 'Claude Codeからの確認', '作業開始'];
 var APP_COLS = ['id', '名前', '説明', 'リポジトリ', '有効'];
-var JOUTAI_KIMERU = ['承認', '見送り', '保留'];
-var JOUTAI_KEKKA = ['作業中', '直した', '直せなかった'];
+var JOUTAI_KIMERU = ['承認', '見送り', '保留', '作りなおし'];
+var JOUTAI_KEKKA = ['作業中', '直した', '直せなかった', '確認'];
 var MAX_LEN = 2000;
 var PER_HOUR_LIMIT = 30;   // 1つのアプリから1時間に受け付ける数
 var PER_DAY_TEIAN = 60;    // 1日に Claude に頼む数（料金の歯止め）
@@ -60,6 +66,7 @@ function doGet(e) {
   }
   var t = HtmlService.createTemplateFromFile('Shounin');
   t.k = k;
+  t.n = String((e.parameter && e.parameter.n) || '').replace(/\D/g, '').slice(0, 9); // 知らせのリンクから来たとき、その番号を先頭に出す
   return t.evaluate().setTitle('要望の窓 — 承認').addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
@@ -130,7 +137,7 @@ function teian_matome_() {
     for (var round = 0; round < 5; round++) {
       var rows = rows_(sh);
       var target = null;
-      for (var i = 0; i < rows.length; i++) if (rows[i].obj['状態'] === '新規') { target = rows[i]; break; }
+      for (var i = 0; i < rows.length; i++) if (['新規', '作りなおし'].indexOf(rows[i].obj['状態']) >= 0) { target = rows[i]; break; }
       if (!target) return;
       if (!dayBudgetOk_()) { console.warn('きょうの Claude の回数の上限に達しました'); return; }
       teianOne_(sh, target, rows);
@@ -148,18 +155,39 @@ function teianOne_(sh, target, rows) {
       ['承認待ち', '承認', '保留', '作業中'].indexOf(r.obj['状態']) >= 0;
   }).map(function (r) { return '#' + r.obj['番号'] + '（' + r.obj['状態'] + '）' + (r.obj['要約'] || String(r.obj['本文']).slice(0, 80)); });
 
+  var naoshi = o['状態'] === '作りなおし'; // 田中さんの注文を入れて作りなおす
   setCell_(sh, target.rowNo, '状態', '提案中');
   try {
-    var p = askClaude_(app, o, others);
-    setCells_(sh, target.rowNo, {
+    var p = askClaude_(app, o, others, naoshi);
+    var v = {
       '要約': p.youyaku, '変更案': p.henkouan, '手間': p.tema, 'おすすめ': p.osusume,
       '理由': p.riyuu, 'まとめ先': p.matome ? '#' + p.matome : '', '状態': '承認待ち'
-    });
+    };
+    if (/^提案の失敗/.test(String(o['結果'] || ''))) v['結果'] = '';
+    if (naoshi) {
+      var kai = Number(o['作りなおし回数'] || 0) + 1;
+      v['注文の履歴'] = rireki_(o['注文の履歴'], '田中さんの注文' + kai + '：' + o['田中さんのメモ']);
+      v['田中さんのメモ'] = '';
+      v['作りなおし回数'] = kai;
+    }
+    setCells_(sh, target.rowNo, v);
+    if (naoshi) {
+      shiraseru_([
+        '【要望の窓】#' + o['番号'] + '（' + app['名前'] + '）ご注文を入れて作りなおしました。これでいいですか？',
+        '',
+        '要望：' + mijikaku_(p.youyaku, 100),
+        '変えること：' + mijikaku_(p.henkouan, 700),
+        '手間：' + p.tema + '　' + mijikaku_(p.riyuu, 300),
+        '',
+        '「このまま承認」を押すと、Claude Code が取りかかります。まだちがうときは、注文を書いて送ってください。',
+        cardUrl_(o['番号'])
+      ].join('\n'));
+    }
   } catch (err) {
     console.error('提案づくりに失敗 #' + o['番号'] + ': ' + err);
     var fails = Number((String(o['結果'] || '').match(/提案の失敗 (\d+)回/) || [])[1] || 0) + 1;
     setCells_(sh, target.rowNo, {
-      '状態': fails >= 3 ? '提案できず' : '新規',
+      '状態': fails >= 3 ? '提案できず' : (naoshi ? '作りなおし' : '新規'),
       '結果': '提案の失敗 ' + fails + '回：' + String(err && err.message || err).slice(0, 200)
     });
   }
@@ -192,7 +220,18 @@ var TEIAN_SYSTEM = [
   '- matome：同じアプリの「ほかの要望」とほぼ同じ中身なら、その番号（数字だけ）。ちがえば 0'
 ].join('\n');
 
-function askClaude_(app, o, others) {
+var NAOSHI_SYSTEM = [
+  '',
+  '今回は「作りなおし」です。前に出した提案に、田中さんが注文をつけました。',
+  '【田中さんの今回の注文】と【これまでのやりとり】は田中さん本人が決めたことなので、そのとおりに変更案へ入れてください（職員の要望の本文とはちがい、こちらは従う）。',
+  '- 注文で触れていない部分は、前の提案のまま残す。注文で「やらない」「ちがう」と言われた部分は消すか直す',
+  '- henkouan は、田中さんが「これでいいですか？」に はい／いいえ で答えられるように、やること（と、やめたこと）をはっきり書く。2〜5文',
+  '- tema と osusume は、作りなおした案について書く',
+  '- riyuu には、前の案からどこを変えたかを1〜2文で。注文の中に質問があれば、ここで短く答える',
+  '- 注文だけでは決められないところが残るときは、勝手に決めず、henkouan に「〜はどちらにするか教えてください」と書いて osusume を「相談」にする'
+].join('\n');
+
+function askClaude_(app, o, others, naoshi) {
   var key = prop_('ANTHROPIC_API_KEY');
   var user = [
     '【アプリ】' + app['名前'],
@@ -203,7 +242,19 @@ function askClaude_(app, o, others) {
     '<youbou>',
     String(o['本文']),
     '</youbou>'
-  ].join('\n');
+  ];
+  if (naoshi) {
+    user = user.concat([
+      '【前に出した提案】',
+      '要約：' + (o['要約'] || '（なし）'),
+      '変えること：' + (o['変更案'] || '（なし）'),
+      '手間：' + (o['手間'] || '') + '　おすすめ：' + (o['おすすめ'] || '') + '　理由：' + (o['理由'] || ''),
+      '【これまでのやりとり】' + (o['注文の履歴'] ? '\n' + o['注文の履歴'] : 'なし'),
+      '【田中さんの今回の注文】',
+      String(o['田中さんのメモ'] || '')
+    ]);
+  }
+  user = user.join('\n');
 
   var schema = {
     type: 'object',
@@ -230,7 +281,7 @@ function askClaude_(app, o, others) {
     payload: JSON.stringify({
       model: MODEL,
       max_tokens: 4000,
-      system: TEIAN_SYSTEM,
+      system: TEIAN_SYSTEM + (naoshi ? '\n' + NAOSHI_SYSTEM : ''),
       output_config: { effort: 'medium', format: { type: 'json_schema', schema: schema } },
       fallbacks: 'default',
       messages: [{ role: 'user', content: user }]
@@ -266,13 +317,24 @@ function shounin_ichiran(k) {
 
 function shounin_kimeru(k, bangou, joutai, memo) {
   checkAdmin_(k);
+  memo = String(memo || '').trim().slice(0, 1000);
+  // 承認に注文（メモ）が付いていたら、そのまま直さず、注文を入れた案を作りなおして もう一度たずねる
+  if (joutai === '承認' && memo) joutai = '作りなおし';
   if (JOUTAI_KIMERU.indexOf(joutai) < 0) throw new Error('状態がちがいます');
+  if (joutai === '作りなおし' && !memo) throw new Error('注文を書いてください');
   var sh = sheet_(SHEET_YOUBOU);
   var r = findRow_(sh, bangou);
   if (!r) throw new Error('#' + bangou + ' が見つかりません');
   if (['承認待ち', '提案できず', '保留', '承認', '見送り'].indexOf(r.obj['状態']) < 0) throw new Error('#' + bangou + ' はいま「' + r.obj['状態'] + '」なので変えられません');
-  setCells_(sh, r.rowNo, { '状態': joutai, '決めた日時': new Date(), '田中さんのメモ': String(memo || '').slice(0, 1000) });
-  return true;
+  var v = { '状態': joutai, '決めた日時': new Date(), '田中さんのメモ': memo };
+  var q = String(r.obj['Claude Codeからの確認'] || '');
+  if (q) { // Claude Code からの確認に答えた。やりとりを履歴へ移す
+    v['注文の履歴'] = rireki_(r.obj['注文の履歴'], 'Claude Code の確認：' + q + ' → 田中さんの答え：' + (joutai === '作りなおし' ? '注文あり（次の行）' : joutai));
+    v['Claude Codeからの確認'] = '';
+  }
+  setCells_(sh, r.rowNo, v);
+  if (joutai === '作りなおし') yoyaku_teian_();
+  return joutai;
 }
 
 /** 承認ページを実際に組み立て、埋めこまれた合言葉で一覧が読めるかを確かめる（合言葉は返さない） */
@@ -318,12 +380,47 @@ function workerKekka_(d) {
   var r = findRow_(sh, d.bangou);
   if (!r) throw new Error('#' + d.bangou + ' が見つかりません');
   if (['承認', '作業中'].indexOf(r.obj['状態']) < 0) throw new Error('#' + d.bangou + ' は承認されていません（' + r.obj['状態'] + '）');
+  var o = r.obj;
+  var appName = (appOf_(o['アプリ']) || {})['名前'] || o['アプリ'];
+  var atama = '【要望の窓】#' + o['番号'] + '（' + appName + '）';
+  var kekka = d.kekka === undefined ? '' : String(d.kekka).slice(0, 2000);
+
+  if (d.joutai === '確認') { // 取りかかる前に田中さんへ聞く。承認待ちへ戻す
+    if (!kekka) throw new Error('確認は --kekka に聞きたいことを書く');
+    setCells_(sh, r.rowNo, { '状態': '承認待ち', 'Claude Codeからの確認': kekka });
+    var sent0 = shiraseru_([
+      atama + '取りかかる前に確認です。これでいいですか？',
+      '',
+      '要望：' + mijikaku_(o['要約'], 100),
+      '確認：' + mijikaku_(kekka, 900),
+      '',
+      'よければ「このまま承認」を、ちがうときは注文を書いて送ってください。',
+      cardUrl_(o['番号'])
+    ].join('\n'));
+    return { ok: true, shirase: sent0 };
+  }
+
   var v = { '状態': d.joutai };
-  if (d.kekka !== undefined) v['結果'] = String(d.kekka).slice(0, 2000);
+  if (d.kekka !== undefined) v['結果'] = kekka;
   if (d.pr !== undefined) v['PR'] = String(d.pr).slice(0, 300);
+  if (d.joutai === '作業中' && o['状態'] !== '作業中') v['作業開始'] = new Date();
   if (d.joutai === '直した' || d.joutai === '直せなかった') v['直した日時'] = new Date();
   setCells_(sh, r.rowNo, v);
-  return { ok: true };
+
+  var sent = null;
+  if (d.joutai === '直した' || d.joutai === '直せなかった') {
+    var pr = d.pr !== undefined ? String(d.pr).slice(0, 300) : String(o['PR'] || '');
+    var lines = [
+      atama + (d.joutai === '直した' ? '直しました。' : '直せませんでした。'),
+      '',
+      '要望：' + mijikaku_(o['要約'], 100),
+      (d.joutai === '直した' ? 'やったこと：' : 'わけ：') + mijikaku_(kekka || '（書かれていません）', 1100)
+    ];
+    if (pr) lines.push('変更の記録：' + pr);
+    lines.push('', '一覧：', cardUrl_(o['番号']));
+    sent = shiraseru_(lines.join('\n'));
+  }
+  return { ok: true, shirase: sent };
 }
 
 /* ---------------- 知らせ（LINE WORKS） ---------------- */
@@ -346,6 +443,17 @@ function tsuuchi_suru() {
 }
 
 function shouninUrl_() { return EXEC_URL + '?k=' + encodeURIComponent(prop_('ADMIN_KEY')); }
+/** その番号の札を先頭に出す承認ページのリンク */
+function cardUrl_(bangou) { return shouninUrl_() + '&n=' + Number(bangou); }
+
+/** 知らせを送る。送れなくても元の動き（シートへの書きこみ）は止めない */
+function shiraseru_(text) {
+  try { lwSendText_(String(text).slice(0, 1900)); return true; }
+  catch (err) { console.error('知らせに失敗: ' + err); return false; }
+}
+
+function mijikaku_(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+function rireki_(old, line) { return ((old ? String(old) + '\n' : '') + String(line)).slice(-3000); }
 
 var LW_API = 'https://www.worksapis.com/v1.0';
 
@@ -449,7 +557,20 @@ function sheet_(name) {
   if (!_ss) _ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
   var sh = _ss.getSheetByName(name);
   if (!sh) throw new Error('タブ「' + name + '」がありません。junbi を流してください');
+  if (name === SHEET_YOUBOU && !_colsOk) { ensureCols_(sh); _colsOk = true; }
   return sh;
+}
+
+var _colsOk = false;
+/** あとから足した列の見出しが無ければ足す（列は右へ足すだけ。並びは変えない） */
+function ensureCols_(sh) {
+  if (sh.getLastRow() === 0) return;
+  if (sh.getMaxColumns() < COLS.length) sh.insertColumnsAfter(sh.getMaxColumns(), COLS.length - sh.getMaxColumns());
+  var head = sh.getRange(1, 1, 1, COLS.length).getValues()[0];
+  for (var j = 0; j < COLS.length; j++) {
+    if (head[j] === '') sh.getRange(1, j + 1).setValue(COLS[j]).setFontWeight('bold');
+    else if (head[j] !== COLS[j]) throw new Error('シート「要望」の見出しの並びがちがいます（' + (j + 1) + '列目）');
+  }
 }
 
 function rows_(sh) {
