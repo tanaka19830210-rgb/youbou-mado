@@ -9,8 +9,11 @@
 
    使える印（data-…）:
      data-app          … アプリの番号（受け口の「アプリ」タブにある id）。必須
-     data-user-key     … ログインした人を読む localStorage のキー。中身が JSON なら 名前（name / displayName）と
-                         アカウント（email / id）を「名前（アカウント）」の形で送る。田中さんが送った人に聞けるようにするため
+     data-user-key     … ログインした人を読む localStorage のキー。中身が JSON なら 名前（name / displayName）を
+                         お名前の欄にはじめから入れ、アカウント（email / id）を名前のうしろに付けて送る
+
+   お名前はどのアプリでも必ず書いてもらう（「名前（アカウント）」の形で届く）。内容が分かりにくいとき、
+   田中さんが本人に聞けるようにするため。共用の端末があるので、書いた名前はおぼえない（毎回書く）。
      data-mount        … ボタンを置く入れ物（CSS の書き方。例: ".bar"）。無ければ細い帯を出す
      data-before       … 入れ物の中で、このボタンの前に置く（例: "#print"）。無ければ入れ物の最後
      data-button-class … ボタンに付ける class（そのアプリのボタンと同じ見た目にする。例: "tb"）
@@ -53,22 +56,23 @@
     for (var i = 0; i < cfg.skip.length; i++) if (q.has(cfg.skip[i])) return;
   } catch (e) { /* 読めなくても帯は出す */ }
 
-  function userName() {
-    if (!cfg.userKey) return '';
+  // ログインした人（data-user-key の localStorage から）。name＝名前、account＝連絡のつくアカウント（メールなど）
+  function loginUser() {
+    var u = { name: '', account: '' };
+    if (!cfg.userKey) return u;
     try {
       var raw = window.localStorage.getItem(cfg.userKey);
-      if (!raw) return '';
+      if (!raw) return u;
       try {
         var o = JSON.parse(raw);
         if (o && typeof o === 'object') {
-          // 名前と、連絡のつくアカウント（メールなど）の両方があれば「名前（アカウント）」にする
-          var nm = String(o.name || o.displayName || '').trim();
-          var ac = String(o.email || o.id || '').trim();
-          return (nm && ac && nm !== ac ? nm + '（' + ac + '）' : (nm || ac)).slice(0, 100);
-        }
-        return String(o).slice(0, 100);
-      } catch (e) { return String(raw).slice(0, 100); }
-    } catch (e) { return ''; }
+          u.name = String(o.name || o.displayName || '').trim();
+          u.account = String(o.email || o.id || '').trim();
+          if (u.name === u.account) u.name = '';
+        } else u.name = String(o).trim();
+      } catch (e) { u.name = String(raw).trim(); }
+    } catch (e) { /* 読めなくても、名前は手で書ける */ }
+    return u;
   }
 
   var CSS = [
@@ -82,6 +86,8 @@
     '#ym-box h2{font-size:17px;line-height:1.5;margin:0 0 6px;padding:0;border:0;background:none;color:#222;text-align:left;}',
     '#ym-box p{margin:0 0 8px;padding:0;background:none;text-align:left;color:#555;font-size:13px;}',
     '#ym-box textarea{width:100%;box-sizing:border-box;min-height:120px;font:16px/1.5 inherit;padding:8px;border:1px solid #bbb;border-radius:8px;resize:vertical;-webkit-user-select:text;user-select:text;}',
+    '#ym-box label.ym-nm{display:block;margin:10px 0 0;font-size:13px;font-weight:600;color:#333;text-align:left;}',
+    '#ym-box input.ym-name{display:block;width:100%;box-sizing:border-box;margin-top:4px;font:16px/1.5 inherit;padding:8px;border:1px solid #bbb;border-radius:8px;background:#fff;color:#222;-webkit-user-select:text;user-select:text;}',
     '#ym-box .ym-acts{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;}',
     '#ym-box button{font:600 15px inherit;padding:8px 16px;border-radius:8px;border:1px solid #bbb;background:#fff;cursor:pointer;}',
     '#ym-box button.ym-go{background:#3fa34d;border-color:#3fa34d;color:#fff;}',
@@ -110,13 +116,19 @@
     box.appendChild(el('h2', { id: 'ym-title' }, '💡 このアプリ、もっとこうしてほしい'));
     box.appendChild(el('p', null, '思いついたことを、そのまま書いてください。田中さんに届きます。利用者さんのお名前は書かなくて大丈夫です。'));
     var ta = el('textarea', { maxlength: String(MAX_LEN), placeholder: '例：印刷ボタンをもっと大きくしてほしい' });
+    // お名前（必ず書く）。内容が分かりにくいとき、田中さんが本人に聞けるようにするため
+    var who = loginUser();
+    var nmLab = el('label', { 'class': 'ym-nm', 'for': 'ym-name' }, 'あなたのお名前（かならず書いてください）');
+    var nm = el('input', { id: 'ym-name', 'class': 'ym-name', type: 'text', maxlength: '40', autocomplete: 'name', placeholder: '例：山田' });
+    nm.value = who.name.slice(0, 40); // 共用の端末で前の人の名前が残らないよう、書いた名前はおぼえない
+    nmLab.appendChild(nm);
     var hp = el('input', { 'class': 'ym-hp', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true' });
     var msg = el('div', { 'class': 'ym-msg', 'aria-live': 'polite' });
     var acts = el('div', { 'class': 'ym-acts' });
     var cancel = el('button', { type: 'button' }, 'やめる');
     var send = el('button', { type: 'button', 'class': 'ym-go' }, '送信');
     acts.appendChild(cancel); acts.appendChild(send);
-    box.appendChild(ta); box.appendChild(hp); box.appendChild(msg); box.appendChild(acts);
+    box.appendChild(ta); box.appendChild(nmLab); box.appendChild(hp); box.appendChild(msg); box.appendChild(acts);
     shade.appendChild(box);
     document.body.appendChild(shade);
     setTimeout(function () { ta.focus(); }, 50);
@@ -128,6 +140,9 @@
     send.addEventListener('click', function () {
       var text = ta.value.trim();
       if (!text) { msg.className = 'ym-msg err'; msg.textContent = '要望を書いてから「送信」を押してください。'; return; }
+      var namae = nm.value.replace(/\s+/g, ' ').trim();
+      if (!namae) { msg.className = 'ym-msg err'; msg.textContent = 'お名前を書いてから「送信」を押してください。'; nm.focus(); return; }
+      nm.readOnly = true;
       send.disabled = true; cancel.disabled = true; ta.readOnly = true;
       msg.className = 'ym-msg'; msg.textContent = '送っています…';
       var payload = {
@@ -135,7 +150,7 @@
         app: cfg.app,
         url: String(location.origin + location.pathname).slice(0, 500), // 「?」より後ろは送らない（合言葉が入るアプリがある）
         text: text.slice(0, MAX_LEN),
-        name: userName(),
+        name: (who.account && who.account !== namae ? namae + '（' + who.account + '）' : namae).slice(0, 100),
         hp: hp.value
       };
       fetch(cfg.endpoint, {
@@ -153,7 +168,7 @@
         acts.appendChild(ok);
         setTimeout(close, 4000);
       }).catch(function (e) {
-        send.disabled = false; cancel.disabled = false; ta.readOnly = false;
+        send.disabled = false; cancel.disabled = false; ta.readOnly = false; nm.readOnly = false;
         msg.className = 'ym-msg err';
         msg.textContent = '送れませんでした。時間をおいて、もう一度「送信」を押してください。（' + (e && e.message ? e.message : e) + '）';
       });
